@@ -41,7 +41,7 @@ async function callClaude(apiKey, userPrompt, { json = false } = {}) {
     },
     body: JSON.stringify({
       model: "claude-sonnet-4-6",
-      max_tokens: 1000,
+      max_tokens: 2500,
       messages: [
         {
           role: "user",
@@ -328,7 +328,15 @@ function DialogueChoice({ exercise, result, onDone }) {
 }
 
 function App() {
-  const [apiKey, setApiKey] = useState(() => loadLocal(API_KEY_STORAGE, ""));
+  const [apiKey, setApiKey] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    const urlKey = params.get("key");
+    if (urlKey) {
+      saveLocal(API_KEY_STORAGE, urlKey);
+      return urlKey;
+    }
+    return loadLocal(API_KEY_STORAGE, "");
+  });
   const [apiKeyInput, setApiKeyInput] = useState("");
   const [tab, setTab] = useState("hoje");
   const [progress, setProgress] = useState(() =>
