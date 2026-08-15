@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Rota China — English Study</title>
+<script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel">
+const { useState, useEffect, useCallback } = React;
+
+const STORAGE_KEY = "english-trip-progress";
+const API_KEY_STORAGE = "english-trip-api-key";
+
+const SYSTEM_PROFILE = `Você é um tutor de inglês para um profissional brasileiro que trabalha com importação de instrumentos musicais e equipamentos de áudio. Ele vai fazer uma viagem de negócios à China (não é a primeira vez) em cerca de 2 meses, para negociar com fábricas e fornecedores.
+
+Perfil do aluno:
+- Nível: iniciante para intermediário (A2 rumo a B1)
+- Compreensão auditiva (listening): razoavelmente boa
+- Ponto fraco: formular frases ao falar — trava, mistura tempos verbais, demora a organizar o pensamento
+- Tempo disponível: 20 a 30 minutos por dia
+- Foco: um pouco de tudo (gramática, vocabulário técnico do setor, pronúncia e fluência), sem priorizar um sobre o outro
+- Contexto de uso: negociação comercial, visitas a fábricas, e-mails de follow-up, quebra-gelo com fornecedores, incoterms, especificações técnicas de áudio e instrumentos musicais
+
+Responda sempre em português quando explicar regras, mas use inglês simples nos exemplos e exercícios.`;
+
+async function callClaude(apiKey, userPrompt, { json = false } = {}) {
+  const res = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-api-key": apiKey,
+      "anthropic-version": "2023-06-01",
+      "anthropic-dangerous-direct-browser-access": "true",
+    },
+    body: JSON.stringify({
+      model: "claude-sonnet-4-6",
+      max_tokens: 1000,
+      messages: [
+        {
+          role: "user",
+          content: `${SYSTEM_PROFILE}\n\n${userPrompt}${
+            json
+              ? "\n\nResponda APENAS com JSON válido, sem markdown, sem crases, sem texto antes ou depois."
+              : ""
+          }`,
+        },
+      ],
+    }),
+  });
+  const data = await res.json();
+  if (data.error) throw new Error(data.error.message || "Erro na API");
+  const text = (data.content || []).map((b) => b.text || "").join("\n").trim();
+  if (json) {
+    const clean = text.replace(/```json|```/g, "").trim();
+    return JSON.parse(clean);
+  }
+  return text;
+}
+
+function todayISO() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function loadLocal(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch (e) {
+    return fallback;
+  }
+}
+
+function saveLocal(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch (e) {
+    console.error("Falha ao salvar", e);
+  }
+}
+
+function App() {
+  const [apiKey, setApiKey] = useState(() => loadLocal(API_KEY_STORAGE, ""));
+  const [apiKeyInput, setApiKeyInput] = useState("");
+  const [tab, setTab] = useState("hoje");
+  const [progress, setProgress] = useState(() =>
+    loadLocal(STORAGE_KEY, {
+      day: 1,
+      streak: 0,
+      lastDate: null,
+      planGenerated: false,
+      phases: [],
+    })
+  );
+  const [daySession, setDaySession] = useState(null);
+  const [answer, setAnswer] = useState("");
+  const [feedback, setFeedback] = useState(null);
+  const [loadingPlan, setLoadingPlan] = useState(false);
+  const [loadingDay, setLoadingDay] = useState(false);
+  const [loadingFeedback, setLoadingFeedback] = useState(false);
+  const [error, setError] = useState(null);
+
+  const persist = useCallback((next) => {
+    setProgress(next);
+    saveLocal(STORAGE_KEY, next);
+  }, []);
+
+  const saveApiKey = () => {
+    if (!apiKeyInput.trim()) return;
+    saveLocal(API_KEY_STORAGE, apiKeyInput.trim());
+    setApiKey(apiKeyInput.trim());
+  };
+
+  const generatePlan = async () => {
+    setLoadingPlan(true);
+    setError(null);
+    try {
+      const result = await callClaude(
+        apiKey,
+        `Monte um plano progressivo de estudo de aproximadamente 8 a 10 semanas para esse aluno, dividido em 4 a 5 fases. Para cada fase retorne: name (nome curto da fase), weeks (ex: "Semanas 1-2"), focus (1 frase curta descrevendo o foco).`,
+        { json: true }
+      );
+      const phases = result.phases || result;
+      const next = { ...progress, planGenerated: true, phases };
+      persist(next);
+    } catch (e) {
+      setError("Não consegui gerar o plano: " + e.message);
+    } finally {
+      setLoadingPlan(false);
+    }
+  };
+
+  const loadDaySession = async () => {
+    setLoadingDay(true);
+    setError(null);
+    setFeedback(null);
+    setAnswer("");
+    try {
+      const phaseContext = progress.phases.length
+        ? `Fases do plano: ${JSON.stringify(progress.phases)}.`
+        : "";
+      const result = await callClaude(
+        apiKey,
+        `${phaseContext} Gere a sessão do Dia ${progress.day} (20-30 minutos). Retorne JSON com: pattern (padrão gramatical/estrutura do dia, em português explicando + a estrutura em inglês), examples (array com 3 a 5 frases de exemplo em inglês ligadas a negociação/fábrica/áudio/instrumentos), vocab (array de objetos {en, pt} com 3 a 5 termos técnicos do setor), exercisePrompt (uma consigna curta em português pedindo para o aluno escrever 1-2 frases em inglês usando a estrutura do dia, ligada a uma situação real de negociação ou visita à fábrica).`,
+        { json: true }
+      );
+      setDaySession(result);
+    } catch (e) {
+      setError("Não consegui gerar a sessão: " + e.message);
+    } finally {
+      setLoadingDay(false);
+    }
+  };
+
+  const submitAnswer = async () => {
+    if (!answer.trim()) return;
+    setLoadingFeedback(true);
+    setError(null);
+    try {
+      const result = await callClaude(
+        apiKey,
+        `O exercício pedido foi: "${daySession.exercisePrompt}". Estrutura do dia: ${daySession.pattern}. O aluno respondeu: "${answer}". Retorne JSON com: correctedSentence (a versão corrigida e natural em inglês), explanation (explicação curta e direta em português do que foi ajustado, sem sobrecarregar de regras), encouragement (uma frase curta de incentivo em português, honesta, sem exagero).`,
+        { json: true }
+      );
+      setFeedback(result);
+    } catch (e) {
+      setError("Não consegui corrigir: " + e.message);
+    } finally {
+      setLoadingFeedback(false);
+    }
+  };
+
+  const completeDay = () => {
+    const today = todayISO();
+    let streak = progress.streak;
+    if (progress.lastDate) {
+      const diffDays = (new Date(today) - new Date(progress.lastDate)) / 86400000;
+      streak = diffDays <= 2 ? streak + 1 : 1;
+    } else {
+      streak = 1;
+    }
+    const next = { ...progress, day: progress.day + 1, streak, lastDate: today };
+    persist(next);
+    setDaySession(null);
+    setFeedback(null);
+    setAnswer("");
+  };
+
+  if (!apiKey) {
+    return (
+      <div className="min-h-screen bg-stone-50 flex items-center justify-center px-5">
+        <div className="max-w-sm w-full text-center">
+          <p className="text-xs uppercase tracking-widest text-orange-700 font-semibold mb-1">
+            English · Trade Route
+          </p>
+          <h1 className="text-2xl font-serif font-bold text-stone-900 mb-4">
+            Rota China
+          </h1>
+          <p className="text-sm text-stone-500 mb-4 leading-relaxed">
+            Cole sua chave de API da Anthropic para começar. Ela fica salva só
+            neste navegador (localStorage), nunca é enviada a lugar nenhum
+            além da própria Anthropic.
+          </p>
+          <input
+            type="password"
+            value={apiKeyInput}
+            onChange={(e) => setApiKeyInput(e.target.value)}
+            placeholder="sk-ant-..."
+            className="w-full border border-stone-300 rounded-lg px-3 py-2.5 text-sm mb-3 outline-none focus:ring-1 focus:ring-orange-500"
+          />
+          <button
+            onClick={saveApiKey}
+            className="w-full bg-stone-900 text-white py-2.5 rounded-lg text-sm font-medium"
+          >
+            Salvar e continuar
+          </button>
+          <p className="text-[11px] text-stone-400 mt-4">
+            Crie uma chave em console.anthropic.com → API Keys
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-stone-50 text-stone-900 font-sans">
+      <header className="border-b border-stone-200 bg-white px-5 py-4 sticky top-0 z-10">
+        <div className="flex items-center justify-between max-w-md mx-auto">
+          <div>
+            <p className="text-xs uppercase tracking-widest text-orange-700 font-semibold">
+              English · Trade Route
+            </p>
+            <h1 className="text-lg font-serif font-bold text-stone-900 leading-tight">
+              Rota China
+            </h1>
+          </div>
+          <div className="flex gap-3 text-right">
+            <div>
+              <p className="text-[10px] uppercase text-stone-400">Dia</p>
+              <p className="text-xl font-bold text-stone-900 leading-none">{progress.day}</p>
+            </div>
+            <div>
+              <p className="text-[10px] uppercase text-stone-400">Sequência</p>
+              <p className="text-xl font-bold text-orange-700 leading-none">{progress.streak}🔥</p>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <nav className="max-w-md mx-auto flex border-b border-stone-200 bg-white">
+        {[{ id: "hoje", label: "Sessão de hoje" }, { id: "plano", label: "Plano" }].map((t) => (
+          <button
+            key={t.id}
+            onClick={() => setTab(t.id)}
+            className={`flex-1 py-3 text-sm font-medium border-b-2 transition-colors ${
+              tab === t.id ? "border-orange-700 text-orange-800" : "border-transparent text-stone-400"
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </nav>
+
+      <main className="max-w-md mx-auto px-5 py-6 pb-16">
+        {error && (
+          <div className="mb-4 text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+            {error}
+          </div>
+        )}
+
+        {tab === "plano" && (
+          <div>
+            {!progress.planGenerated ? (
+              <div className="text-center py-10">
+                <p className="text-stone-500 text-sm mb-4 leading-relaxed">
+                  Ainda não geramos seu plano de estudos. Ele vai considerar seu
+                  nível, tempo disponível e o contexto de negociação com fábricas
+                  na China.
+                </p>
+                <button
+                  onClick={generatePlan}
+                  disabled={loadingPlan}
+                  className="bg-stone-900 text-white px-5 py-3 rounded-full text-sm font-medium disabled:opacity-50"
+                >
+                  {loadingPlan ? "Gerando plano..." : "Gerar plano de estudos"}
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {progress.phases.map((phase, i) => (
+                  <div key={i} className="bg-white border border-stone-200 rounded-xl p-4">
+                    <div className="flex justify-between items-baseline mb-1">
+                      <h3 className="font-serif font-bold text-stone-900">{phase.name}</h3>
+                      <span className="text-[11px] uppercase text-stone-400 font-medium">{phase.weeks}</span>
+                    </div>
+                    <p className="text-sm text-stone-500">{phase.focus}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {tab === "hoje" && (
+          <div>
+            {!progress.planGenerated ? (
+              <p className="text-sm text-stone-500 text-center py-10">
+                Gere o plano na aba "Plano" antes de começar a sessão de hoje.
+              </p>
+            ) : !daySession ? (
+              <div className="text-center py-10">
+                <p className="text-stone-500 text-sm mb-4 leading-relaxed">
+                  Pronto para a sessão do Dia {progress.day}? Leva de 20 a 30 minutos.
+                </p>
+                <button
+                  onClick={loadDaySession}
+                  disabled={loadingDay}
+                  className="bg-orange-700 text-white px-5 py-3 rounded-full text-sm font-medium disabled:opacity-50"
+                >
+                  {loadingDay ? "Preparando..." : `Começar Dia ${progress.day}`}
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-5">
+                <div className="bg-white border border-stone-200 rounded-xl p-4">
+                  <p className="text-[11px] uppercase tracking-wider text-orange-700 font-semibold mb-2">
+                    Estrutura do dia
+                  </p>
+                  <p className="text-sm text-stone-700 leading-relaxed">{daySession.pattern}</p>
+                </div>
+
+                <div className="bg-white border border-stone-200 rounded-xl p-4">
+                  <p className="text-[11px] uppercase tracking-wider text-orange-700 font-semibold mb-2">
+                    Exemplos
+                  </p>
+                  <ul className="space-y-1.5">
+                    {daySession.examples?.map((ex, i) => (
+                      <li key={i} className="text-sm text-stone-700 font-mono">{ex}</li>
+                    ))}
+                  </ul>
+                </div>
+
+                <div className="bg-white border border-stone-200 rounded-xl p-4">
+                  <p className="text-[11px] uppercase tracking-wider text-orange-700 font-semibold mb-2">
+                    Vocabulário
+                  </p>
+                  <div className="space-y-1.5">
+                    {daySession.vocab?.map((v, i) => (
+                      <div key={i} className="flex justify-between text-sm">
+                        <span className="font-medium text-stone-900">{v.en}</span>
+                        <span className="text-stone-400">{v.pt}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="bg-stone-900 text-white rounded-xl p-4">
+                  <p className="text-[11px] uppercase tracking-wider text-orange-300 font-semibold mb-2">
+                    Exercício
+                  </p>
+                  <p className="text-sm mb-3 leading-relaxed">{daySession.exercisePrompt}</p>
+                  <textarea
+                    value={answer}
+                    onChange={(e) => setAnswer(e.target.value)}
+                    placeholder="Escreva sua(s) frase(s) em inglês aqui..."
+                    className="w-full bg-stone-800 text-white placeholder-stone-500 rounded-lg p-3 text-sm min-h-[80px] outline-none focus:ring-1 focus:ring-orange-500"
+                  />
+                  <button
+                    onClick={submitAnswer}
+                    disabled={loadingFeedback || !answer.trim()}
+                    className="mt-3 w-full bg-orange-600 text-white py-2.5 rounded-lg text-sm font-medium disabled:opacity-40"
+                  >
+                    {loadingFeedback ? "Corrigindo..." : "Enviar para correção"}
+                  </button>
+                </div>
+
+                {feedback && (
+                  <div className="bg-green-50 border border-green-200 rounded-xl p-4 space-y-2">
+                    <p className="text-[11px] uppercase tracking-wider text-green-700 font-semibold">
+                      Correção
+                    </p>
+                    <p className="text-sm font-mono text-stone-900">{feedback.correctedSentence}</p>
+                    <p className="text-sm text-stone-600 leading-relaxed">{feedback.explanation}</p>
+                    <p className="text-sm text-green-700 font-medium">{feedback.encouragement}</p>
+                  </div>
+                )}
+
+                <button
+                  onClick={completeDay}
+                  className="w-full border border-stone-300 text-stone-700 py-2.5 rounded-lg text-sm font-medium"
+                >
+                  Concluir dia {progress.day} →
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+</script>
+</body>
+</html>
