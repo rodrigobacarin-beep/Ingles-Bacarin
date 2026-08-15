@@ -85,6 +85,248 @@ function saveLocal(key, value) {
   }
 }
 
+function MultipleChoice({ exercise, result, onDone }) {
+  const done = !!result;
+  return (
+    <div className="bg-white border border-stone-200 rounded-xl p-4">
+      <p className="text-[11px] uppercase tracking-wider text-orange-700 font-semibold mb-2">
+        Escolha a certa
+      </p>
+      <p className="text-sm text-stone-800 mb-3 leading-relaxed">{exercise.question}</p>
+      <div className="space-y-2">
+        {exercise.options.map((opt, i) => {
+          let cls = "border-stone-200 bg-stone-50 text-stone-800";
+          if (done) {
+            if (i === exercise.correctIndex) cls = "border-green-500 bg-green-50 text-green-800";
+            else if (i === result.selectedIndex) cls = "border-red-400 bg-red-50 text-red-700";
+            else cls = "border-stone-200 bg-stone-50 text-stone-400";
+          }
+          return (
+            <button
+              key={i}
+              disabled={done}
+              onClick={() =>
+                onDone(exercise.id, { selectedIndex: i, correct: i === exercise.correctIndex })
+              }
+              className={`w-full text-left text-sm font-mono border rounded-lg px-3 py-2.5 ${cls}`}
+            >
+              {opt}
+            </button>
+          );
+        })}
+      </div>
+      {done && (
+        <p className="text-sm text-stone-500 mt-3 leading-relaxed">{exercise.explanation}</p>
+      )}
+    </div>
+  );
+}
+
+function WordOrder({ exercise, result, onDone }) {
+  const [used, setUsed] = useState([]);
+  const done = !!result;
+
+  const pick = (idx) => setUsed((prev) => [...prev, idx]);
+  const reset = () => setUsed([]);
+  const check = () => {
+    const built = used.map((i) => exercise.words[i]).join(" ");
+    const norm = (s) => s.toLowerCase().replace(/[.,!?]/g, "").trim();
+    onDone(exercise.id, { built, correct: norm(built) === norm(exercise.correctSentence) });
+  };
+
+  return (
+    <div className="bg-white border border-stone-200 rounded-xl p-4">
+      <p className="text-[11px] uppercase tracking-wider text-orange-700 font-semibold mb-2">
+        Monte a frase
+      </p>
+      <p className="text-sm text-stone-800 mb-3 leading-relaxed">{exercise.instruction}</p>
+
+      <div className="min-h-[44px] border border-dashed border-stone-300 rounded-lg p-2 mb-3 flex flex-wrap gap-1.5">
+        {used.length === 0 && (
+          <span className="text-xs text-stone-400">Toque nas palavras abaixo, em ordem</span>
+        )}
+        {used.map((idx, pos) => (
+          <span
+            key={pos}
+            className="bg-stone-900 text-white text-sm font-mono px-2 py-1 rounded"
+          >
+            {exercise.words[idx]}
+          </span>
+        ))}
+      </div>
+
+      {!done && (
+        <div className="flex flex-wrap gap-1.5 mb-3">
+          {exercise.words.map((w, i) =>
+            used.includes(i) ? null : (
+              <button
+                key={i}
+                onClick={() => pick(i)}
+                className="bg-stone-100 border border-stone-200 text-stone-800 text-sm font-mono px-2 py-1 rounded"
+              >
+                {w}
+              </button>
+            )
+          )}
+        </div>
+      )}
+
+      {!done && (
+        <div className="flex gap-2">
+          <button
+            onClick={reset}
+            disabled={used.length === 0}
+            className="flex-1 border border-stone-300 text-stone-600 py-2 rounded-lg text-sm disabled:opacity-40"
+          >
+            Limpar
+          </button>
+          <button
+            onClick={check}
+            disabled={used.length !== exercise.words.length}
+            className="flex-1 bg-orange-600 text-white py-2 rounded-lg text-sm font-medium disabled:opacity-40"
+          >
+            Conferir
+          </button>
+        </div>
+      )}
+
+      {done && (
+        <div
+          className={`text-sm rounded-lg p-3 ${
+            result.correct ? "bg-green-50 text-green-800" : "bg-red-50 text-red-700"
+          }`}
+        >
+          <p className="font-mono mb-1">{result.built}</p>
+          {!result.correct && (
+            <p className="text-stone-600">
+              Frase correta: <span className="font-mono">{exercise.correctSentence}</span>
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Matching({ exercise, result, onDone }) {
+  const [rightOrder] = useState(() =>
+    [...exercise.pairs.map((p) => p.pt)].sort(() => Math.random() - 0.5)
+  );
+  const [matched, setMatched] = useState({});
+  const [selectedEn, setSelectedEn] = useState(null);
+  const [wrongFlash, setWrongFlash] = useState(null);
+  const done = !!result;
+
+  const clickEn = (en) => {
+    if (Object.keys(matched).includes(en)) return;
+    setSelectedEn(en);
+  };
+
+  const clickPt = (pt) => {
+    if (!selectedEn) return;
+    const pair = exercise.pairs.find((p) => p.en === selectedEn);
+    if (pair.pt === pt) {
+      const next = { ...matched, [selectedEn]: pt };
+      setMatched(next);
+      setSelectedEn(null);
+      if (Object.keys(next).length === exercise.pairs.length) {
+        onDone(exercise.id, { correct: true });
+      }
+    } else {
+      setWrongFlash(pt);
+      setTimeout(() => setWrongFlash(null), 400);
+      setSelectedEn(null);
+    }
+  };
+
+  return (
+    <div className="bg-white border border-stone-200 rounded-xl p-4">
+      <p className="text-[11px] uppercase tracking-wider text-orange-700 font-semibold mb-2">
+        Associe os termos
+      </p>
+      <p className="text-sm text-stone-800 mb-3 leading-relaxed">{exercise.instruction}</p>
+      <div className="flex gap-3">
+        <div className="flex-1 space-y-1.5">
+          {exercise.pairs.map((p) => (
+            <button
+              key={p.en}
+              onClick={() => clickEn(p.en)}
+              disabled={!!matched[p.en]}
+              className={`w-full text-left text-sm font-mono px-2.5 py-2 rounded-lg border ${
+                matched[p.en]
+                  ? "border-green-500 bg-green-50 text-green-700"
+                  : selectedEn === p.en
+                  ? "border-orange-500 bg-orange-50 text-orange-800"
+                  : "border-stone-200 bg-stone-50 text-stone-800"
+              }`}
+            >
+              {p.en}
+            </button>
+          ))}
+        </div>
+        <div className="flex-1 space-y-1.5">
+          {rightOrder.map((pt) => {
+            const isMatched = Object.values(matched).includes(pt);
+            return (
+              <button
+                key={pt}
+                onClick={() => clickPt(pt)}
+                disabled={isMatched}
+                className={`w-full text-left text-sm px-2.5 py-2 rounded-lg border ${
+                  isMatched
+                    ? "border-green-500 bg-green-50 text-green-700"
+                    : wrongFlash === pt
+                    ? "border-red-400 bg-red-50 text-red-700"
+                    : "border-stone-200 bg-stone-50 text-stone-800"
+                }`}
+              >
+                {pt}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function DialogueChoice({ exercise, result, onDone }) {
+  const done = !!result;
+  return (
+    <div className="bg-white border border-stone-200 rounded-xl p-4">
+      <p className="text-[11px] uppercase tracking-wider text-orange-700 font-semibold mb-2">
+        O que você responde?
+      </p>
+      <p className="text-sm text-stone-800 mb-3 leading-relaxed">{exercise.scenario}</p>
+      <div className="space-y-2">
+        {exercise.options.map((opt, i) => {
+          let cls = "border-stone-200 bg-stone-50 text-stone-800";
+          if (done) {
+            if (i === exercise.correctIndex) cls = "border-green-500 bg-green-50 text-green-800";
+            else if (i === result.selectedIndex) cls = "border-red-400 bg-red-50 text-red-700";
+            else cls = "border-stone-200 bg-stone-50 text-stone-400";
+          }
+          return (
+            <button
+              key={i}
+              disabled={done}
+              onClick={() =>
+                onDone(exercise.id, { selectedIndex: i, correct: i === exercise.correctIndex })
+              }
+              className={`w-full text-left text-sm font-mono border rounded-lg px-3 py-2.5 ${cls}`}
+            >
+              {opt}
+            </button>
+          );
+        })}
+      </div>
+      {done && (
+        <p className="text-sm text-stone-500 mt-3 leading-relaxed">{exercise.explanation}</p>
+      )}
+    </div>
+  );
+}
+
 function App() {
   const [apiKey, setApiKey] = useState(() => loadLocal(API_KEY_STORAGE, ""));
   const [apiKeyInput, setApiKeyInput] = useState("");
@@ -99,11 +341,11 @@ function App() {
     })
   );
   const [daySession, setDaySession] = useState(null);
-  const [answer, setAnswer] = useState("");
-  const [feedback, setFeedback] = useState(null);
+  const [answers, setAnswers] = useState({});
+  const [feedbacks, setFeedbacks] = useState({});
   const [loadingPlan, setLoadingPlan] = useState(false);
   const [loadingDay, setLoadingDay] = useState(false);
-  const [loadingFeedback, setLoadingFeedback] = useState(false);
+  const [loadingExerciseId, setLoadingExerciseId] = useState(null);
   const [error, setError] = useState(null);
 
   const persist = useCallback((next) => {
@@ -139,15 +381,28 @@ function App() {
   const loadDaySession = async () => {
     setLoadingDay(true);
     setError(null);
-    setFeedback(null);
-    setAnswer("");
+    setFeedbacks({});
+    setAnswers({});
     try {
       const phaseContext = progress.phases.length
         ? `Fases do plano: ${JSON.stringify(progress.phases)}.`
         : "";
       const result = await callClaude(
         apiKey,
-        `${phaseContext} Gere a sessão do Dia ${progress.day} (20-30 minutos). Retorne JSON com: pattern (padrão gramatical/estrutura do dia, em português explicando + a estrutura em inglês), examples (array com 3 a 5 frases de exemplo em inglês ligadas a negociação/fábrica/áudio/instrumentos), vocab (array de objetos {en, pt} com 3 a 5 termos técnicos do setor), exercisePrompt (uma consigna curta em português pedindo para o aluno escrever 1-2 frases em inglês usando a estrutura do dia, ligada a uma situação real de negociação ou visita à fábrica).`,
+        `${phaseContext} Gere a sessão completa do Dia ${progress.day}, preenchendo de fato 20 a 30 minutos de estudo, misturando reconhecimento e produção (o aluno é iniciante/intermediário e a escrita livre ainda é o ponto fraco, então a maioria dos exercícios deve ser de reconhecimento/seleção, com só 1 de escrita livre no final). Retorne APENAS JSON com esta estrutura exata:
+
+{
+  "pattern": "explicação em português da estrutura gramatical do dia + a estrutura em inglês",
+  "examples": ["3 a 5 frases de exemplo em inglês ligadas a negociação/fábrica/áudio/instrumentos"],
+  "vocab": [{"en": "termo", "pt": "tradução"}] (4 a 6 itens),
+  "exercises": [
+    {"id":"e1","type":"multiple_choice","question":"pergunta em português testando a estrutura do dia","options":["4 opções em inglês"],"correctIndex":0,"explanation":"por que essa é a certa, em português, curto"},
+    {"id":"e2","type":"word_order","instruction":"instrução curta em português pedindo para ordenar as palavras","words":["palavras embaralhadas de uma frase-alvo em inglês, uma por item do array"],"correctSentence":"a frase correta completa em inglês"},
+    {"id":"e3","type":"matching","instruction":"instrução curta em português pedindo para associar os termos","pairs":[{"en":"termo","pt":"tradução"}] (4 pares, pode reaproveitar itens de vocab)},
+    {"id":"e4","type":"dialogue_choice","scenario":"uma fala em inglês de um fornecedor/gerente de fábrica em uma situação real de negociação, em português explicando o contexto + a fala dele em inglês","options":["3 respostas possíveis em inglês"],"correctIndex":0,"explanation":"por que essa é a resposta mais apropriada, em português, curto"},
+    {"id":"e5","type":"sentence","prompt":"consigna curta em português pedindo para o aluno escrever 1-2 frases em inglês usando a estrutura do dia, ligada a uma situação real de negociação ou visita à fábrica"}
+  ]
+}`,
         { json: true }
       );
       setDaySession(result);
@@ -158,23 +413,32 @@ function App() {
     }
   };
 
-  const submitAnswer = async () => {
-    if (!answer.trim()) return;
-    setLoadingFeedback(true);
+  const submitAnswer = async (exercise) => {
+    const answer = answers[exercise.id];
+    if (!answer || !answer.trim()) return;
+    setLoadingExerciseId(exercise.id);
     setError(null);
     try {
       const result = await callClaude(
         apiKey,
-        `O exercício pedido foi: "${daySession.exercisePrompt}". Estrutura do dia: ${daySession.pattern}. O aluno respondeu: "${answer}". Retorne JSON com: correctedSentence (a versão corrigida e natural em inglês), explanation (explicação curta e direta em português do que foi ajustado, sem sobrecarregar de regras), encouragement (uma frase curta de incentivo em português, honesta, sem exagero).`,
+        `O exercício pedido foi: "${exercise.prompt}". Estrutura do dia: ${daySession.pattern}. O aluno respondeu: "${answer}". Retorne JSON com: correctedSentence (a versão corrigida e natural em inglês), explanation (explicação curta e direta em português do que foi ajustado, sem sobrecarregar de regras), encouragement (uma frase curta de incentivo em português, honesta, sem exagero).`,
         { json: true }
       );
-      setFeedback(result);
+      setFeedbacks((prev) => ({ ...prev, [exercise.id]: result }));
     } catch (e) {
       setError("Não consegui corrigir: " + e.message);
     } finally {
-      setLoadingFeedback(false);
+      setLoadingExerciseId(null);
     }
   };
+
+  const markDone = (id, data) => {
+    setFeedbacks((prev) => ({ ...prev, [id]: data }));
+  };
+
+  const allExercisesDone =
+    daySession?.exercises?.length > 0 &&
+    daySession.exercises.every((ex) => feedbacks[ex.id]);
 
   const completeDay = () => {
     const today = todayISO();
@@ -188,8 +452,8 @@ function App() {
     const next = { ...progress, day: progress.day + 1, streak, lastDate: today };
     persist(next);
     setDaySession(null);
-    setFeedback(null);
-    setAnswer("");
+    setFeedbacks({});
+    setAnswers({});
   };
 
   if (!apiKey) {
@@ -360,42 +624,105 @@ function App() {
                   </div>
                 </div>
 
-                <div className="bg-stone-900 text-white rounded-xl p-4">
-                  <p className="text-[11px] uppercase tracking-wider text-orange-300 font-semibold mb-2">
-                    Exercício
+                <div>
+                  <p className="text-[11px] uppercase tracking-wider text-stone-400 font-semibold mb-3">
+                    Exercícios · {Object.keys(feedbacks).length}/{daySession.exercises.length} concluídos
                   </p>
-                  <p className="text-sm mb-3 leading-relaxed">{daySession.exercisePrompt}</p>
-                  <textarea
-                    value={answer}
-                    onChange={(e) => setAnswer(e.target.value)}
-                    placeholder="Escreva sua(s) frase(s) em inglês aqui..."
-                    className="w-full bg-stone-800 text-white placeholder-stone-500 rounded-lg p-3 text-sm min-h-[80px] outline-none focus:ring-1 focus:ring-orange-500"
-                  />
-                  <button
-                    onClick={submitAnswer}
-                    disabled={loadingFeedback || !answer.trim()}
-                    className="mt-3 w-full bg-orange-600 text-white py-2.5 rounded-lg text-sm font-medium disabled:opacity-40"
-                  >
-                    {loadingFeedback ? "Corrigindo..." : "Enviar para correção"}
-                  </button>
-                </div>
-
-                {feedback && (
-                  <div className="bg-green-50 border border-green-200 rounded-xl p-4 space-y-2">
-                    <p className="text-[11px] uppercase tracking-wider text-green-700 font-semibold">
-                      Correção
-                    </p>
-                    <p className="text-sm font-mono text-stone-900">{feedback.correctedSentence}</p>
-                    <p className="text-sm text-stone-600 leading-relaxed">{feedback.explanation}</p>
-                    <p className="text-sm text-green-700 font-medium">{feedback.encouragement}</p>
+                  <div className="space-y-4">
+                    {daySession.exercises.map((exercise) => {
+                      if (exercise.type === "multiple_choice") {
+                        return (
+                          <MultipleChoice
+                            key={exercise.id}
+                            exercise={exercise}
+                            result={feedbacks[exercise.id]}
+                            onDone={markDone}
+                          />
+                        );
+                      }
+                      if (exercise.type === "word_order") {
+                        return (
+                          <WordOrder
+                            key={exercise.id}
+                            exercise={exercise}
+                            result={feedbacks[exercise.id]}
+                            onDone={markDone}
+                          />
+                        );
+                      }
+                      if (exercise.type === "matching") {
+                        return (
+                          <Matching
+                            key={exercise.id}
+                            exercise={exercise}
+                            result={feedbacks[exercise.id]}
+                            onDone={markDone}
+                          />
+                        );
+                      }
+                      if (exercise.type === "dialogue_choice") {
+                        return (
+                          <DialogueChoice
+                            key={exercise.id}
+                            exercise={exercise}
+                            result={feedbacks[exercise.id]}
+                            onDone={markDone}
+                          />
+                        );
+                      }
+                      // type === "sentence" (escrita livre, corrigida pela IA)
+                      const fb = feedbacks[exercise.id];
+                      return (
+                        <div key={exercise.id} className="bg-stone-900 text-white rounded-xl p-4">
+                          <p className="text-[11px] uppercase tracking-wider text-orange-300 font-semibold mb-2">
+                            Escreva você mesmo
+                          </p>
+                          <p className="text-sm mb-3 leading-relaxed">{exercise.prompt}</p>
+                          <textarea
+                            value={answers[exercise.id] || ""}
+                            onChange={(e) =>
+                              setAnswers((prev) => ({ ...prev, [exercise.id]: e.target.value }))
+                            }
+                            disabled={!!fb}
+                            placeholder="Escreva sua resposta em inglês aqui..."
+                            className="w-full bg-stone-800 text-white placeholder-stone-500 rounded-lg p-3 text-sm min-h-[70px] outline-none focus:ring-1 focus:ring-orange-500 disabled:opacity-60"
+                          />
+                          {!fb && (
+                            <button
+                              onClick={() => submitAnswer(exercise)}
+                              disabled={
+                                loadingExerciseId === exercise.id ||
+                                !(answers[exercise.id] || "").trim()
+                              }
+                              className="mt-3 w-full bg-orange-600 text-white py-2.5 rounded-lg text-sm font-medium disabled:opacity-40"
+                            >
+                              {loadingExerciseId === exercise.id ? "Corrigindo..." : "Enviar para correção"}
+                            </button>
+                          )}
+                          {fb && (
+                            <div className="mt-3 bg-green-50 border border-green-200 rounded-lg p-3 space-y-1.5">
+                              <p className="text-[10px] uppercase tracking-wider text-green-700 font-semibold">
+                                Correção
+                              </p>
+                              <p className="text-sm font-mono text-stone-900">{fb.correctedSentence}</p>
+                              <p className="text-sm text-stone-600 leading-relaxed">{fb.explanation}</p>
+                              <p className="text-sm text-green-700 font-medium">{fb.encouragement}</p>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
-                )}
+                </div>
 
                 <button
                   onClick={completeDay}
-                  className="w-full border border-stone-300 text-stone-700 py-2.5 rounded-lg text-sm font-medium"
+                  disabled={!allExercisesDone}
+                  className="w-full border border-stone-300 text-stone-700 py-2.5 rounded-lg text-sm font-medium disabled:opacity-40"
                 >
-                  Concluir dia {progress.day} →
+                  {allExercisesDone
+                    ? `Concluir dia ${progress.day} →`
+                    : "Termine todos os exercícios para concluir"}
                 </button>
               </div>
             )}
